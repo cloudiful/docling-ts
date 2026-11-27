@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import {
+  ACCEPT_DOCLING_DOCUMENT_VERSION_HEADER,
   ArtifactDownloader,
   DoclingClient,
   DoclingConversionError,
@@ -1773,6 +1774,17 @@ describe('parity edge cases', () => {
     ).rejects.toBeInstanceOf(DoclingProtocolError);
   });
 
+  it('propagates input iterator errors from convertAll', async () => {
+    const client = clientWith(new ScriptedTransport());
+    const failure = new Error('input iterator failed');
+    async function* sources(): AsyncGenerator<string> {
+      yield 'ftp://example.test/unsupported.pdf';
+      throw failure;
+    }
+
+    await expect(collectAsync(client.convertAll(sources()))).rejects.toBe(failure);
+  });
+
   it('propagates pre-aborted convertAll cancellation and isolates malformed URLs', async () => {
     const client = clientWith(new ScriptedTransport());
     const controller = new AbortController();
@@ -2081,6 +2093,8 @@ describe('v2.131.0 new fields', () => {
           use_font_style: true,
           style_size_tolerance: 0.1,
           numbering_schemes: ['arabic'],
+          numbering_keywords: { chapter: ['rozdział'], article: ['art.', 'artykuł'] },
+          numbering_number_words: ['premier', 'deuxième'],
           max_level: 3,
           bookmark_match_threshold: 0.75,
         },
@@ -2098,9 +2112,30 @@ describe('v2.131.0 new fields', () => {
       use_font_style: true,
       style_size_tolerance: 0.1,
       numbering_schemes: ['arabic'],
+      numbering_keywords: { chapter: ['rozdział'], article: ['art.', 'artykuł'] },
+      numbering_number_words: ['premier', 'deuxième'],
       max_level: 3,
       bookmark_match_threshold: 0.75,
     });
+  });
+
+  it('allows pipeline option to be null or optional', async () => {
+    const transport = new ScriptedTransport(task('pipeline-null', 'pending'));
+    const client = clientWith(transport, { options: { pipeline: 'standard' } });
+
+    // pipeline: null should clear the default pipeline option (omitted from body.options)
+    await client.submitUrl(
+      'https://files.example.test/manual.pdf',
+      {
+        pipeline: null,
+      },
+      { target: { kind: 'inbody' } }
+    );
+
+    const body = transport.requests[0]?.body as {
+      options: Record<string, unknown>;
+    };
+    expect(body.options.pipeline).toBeUndefined();
   });
 
   it('rejects do_pdf_heading_hierarchy with a non-boolean value', async () => {
@@ -2481,5 +2516,95 @@ describe('v2.145.0 service client changes', () => {
       'page_range'
     );
     expect(applyPageLimits({}, [2, 4]).page_range).toEqual([2, 4]);
+  });
+});
+
+describe('v2.153.0 Accept-Docling-Document-Version header', () => {
+  it('does not send the header unless acceptDocumentVersion is configured', async () => {
+    const transport = new ScriptedTransport({ status: 'ok' });
+    const client = clientWith(transport);
+
+    await client.health();
+
+    expect(transport.requests[0]?.headers).not.toHaveProperty(
+      'accept-docling-document-version'
+    );
+  });
+
+  it('stamps the configured document version on every HTTP request', async () => {
+    const transport = new ScriptedTransport(
+      { status: 'ok' },
+      task('convert-version', 'pending')
+    );
+    const client = clientWith(transport, {
+      apiKey: 'base-key',
+      acceptDocumentVersion: '1.12.0',
+    });
+
+    await client.health();
+    await client.submitUrl(
+      'https://files.example.test/manual.pdf',
+      {},
+      { target: { kind: 'inbody' } }
+    );
+
+    expect(ACCEPT_DOCLING_DOCUMENT_VERSION_HEADER).toBe(
+      'Accept-Docling-Document-Version'
+    );
+    for (const request of transport.requests) {
+      expect(request.headers).toMatchObject({
+        accept: 'application/json',
+        'accept-docling-document-version': '1.12.0',
+        'x-api-key': 'base-key',
+      });
+    }
+  });
+
+  it('rejects an empty or non-ASCII document version', () => {
+    for (const value of ['', ' 1.12.0', '1.12.0\r\nx-injected: 1', '１.12.0']) {
+      expect(
+        () =>
+          new DoclingClient({
+            baseUrl: 'https://docling.example.test',
+            transport: new ScriptedTransport(),
+            acceptDocumentVersion: value,
+          })
+      ).toThrow(DoclingProtocolError);
+    }
+  });
+});
+
+describe('v2.154.0 iWork input formats', () => {
+  it.each([
+    ['pages', 'iwork_pages'],
+    ['key', 'iwork_keynote'],
+    ['numbers', 'iwork_numbers'],
+  ])('guesses the iWork input format for .%s files', async (extension, format) => {
+    const normalized = await normalizeSourceInput({
+      kind: 'file',
+      base64_string: 'aVdvcmsgYXJjaGl2ZQ==',
+      filename: `document.${extension}`,
+    });
+    expect(normalized.descriptor.format).toBe(format);
+  });
+
+  it('accepts every iWork input format in request options', async () => {
+    const transport = new ScriptedTransport(task('iwork-test', 'pending'));
+    const client = clientWith(transport);
+
+    await client.submitUrl(
+      'https://files.example.test/budget.numbers',
+      { from_formats: ['iwork_pages', 'iwork_keynote', 'iwork_numbers'] },
+      { target: { kind: 'inbody' } }
+    );
+
+    const body = transport.requests[0]?.body as {
+      options: Record<string, unknown>;
+    };
+    expect(body.options.from_formats).toEqual([
+      'iwork_pages',
+      'iwork_keynote',
+      'iwork_numbers',
+    ]);
   });
 });

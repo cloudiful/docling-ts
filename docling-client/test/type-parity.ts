@@ -1,4 +1,5 @@
 import {
+  ACCEPT_DOCLING_DOCUMENT_VERSION_HEADER,
   type ArtifactType,
   type AutoSubmitResult,
   type BaseProgress,
@@ -12,6 +13,7 @@ import {
   type ConvertDocumentErrorResponse,
   type ConvertDocumentsOptions,
   DoclingClient,
+  type DoclingClientOptions,
   type DoclingComponentType,
   type DoclingJob,
   DoclingTaskCancelledError,
@@ -127,6 +129,8 @@ export function compileTimeParity(client: DoclingClient): unknown[] {
     use_font_style: true,
     style_size_tolerance: 0.05,
     numbering_schemes: ['arabic', 'roman_u'],
+    numbering_keywords: { chapter: ['rozdział'], article: ['art.', 'artykuł'] },
+    numbering_number_words: ['premier', 'deuxième'],
     max_level: 4,
     bookmark_match_threshold: 0.8,
   };
@@ -317,6 +321,25 @@ export function compileTimeParity(client: DoclingClient): unknown[] {
   const chunkerKindVal: ChunkerKind = ChunkerKind.HYBRID;
   const chunkerTypeVal: ChunkerType = ChunkerType.HIERARCHICAL;
 
+  // v2.153.0 parity: Python stamps the newest readable DoclingDocument version on
+  // every HTTP request; TypeScript exposes the same header as an opt-in option.
+  // https://github.com/docling-project/docling/blob/v2.153.0/docling/service_client/client.py#L969
+  const clientOptionsV2153: DoclingClientOptions = {
+    baseUrl: 'https://docling.example.test',
+    acceptDocumentVersion: '1.12.0',
+  };
+  const acceptVersionHeader: 'Accept-Docling-Document-Version' =
+    ACCEPT_DOCLING_DOCUMENT_VERSION_HEADER;
+
+  // v2.154.0 parity: the iWork input formats (Pages, Keynote, Numbers) remain part
+  // of the InputFormat enum, and v2.154.0 reads number, date and checkbox cells in them.
+  // https://github.com/docling-project/docling/blob/v2.154.0/docling/datamodel/base_models.py#L131
+  const v2154IworkFormats: InputFormat[] = [
+    'iwork_pages',
+    'iwork_keynote',
+    'iwork_numbers',
+  ];
+
   // v2.150.0 parity: verify all ConvertDocumentsOptions fields from
   // https://github.com/docling-project/docling/blob/v2.150.0/docling/datamodel/service/options.py#L302
   const fullOptionsV2150: ConvertDocumentsOptions = {
@@ -473,5 +496,8 @@ export function compileTimeParity(client: DoclingClient): unknown[] {
     chunkerKindVal,
     chunkerTypeVal,
     fullOptionsV2150,
+    clientOptionsV2153,
+    v2154IworkFormats,
+    acceptVersionHeader,
   ];
 }

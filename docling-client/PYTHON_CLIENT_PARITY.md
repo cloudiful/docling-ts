@@ -1,7 +1,7 @@
 # Python client parity
 
-This document compares `@docling/docling-client` with Docling Python 2.150.0
-at commit `6852c27`, specifically:
+This document compares `@docling/docling-client` with Docling Python 2.154.0
+at commit `6b5ab0d`, specifically:
 
 - `DoclingServiceClient`
 - `AsyncDoclingServiceClient`
@@ -19,6 +19,7 @@ additional TypeScript capabilities are documented after the parity tables.
 | ----------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | Service URL                   | `baseUrl`                                              | Both normalize trailing slashes and reject `/v1`, query, and fragment components.                             |
 | API key                       | `apiKey`                                               | HTTP uses `X-Api-Key`; WebSocket uses the query parameter and also the header in Node.                        |
+| Document-version header       | `acceptDocumentVersion`                                | Python always sends `Accept-Docling-Document-Version`; TypeScript sends it on HTTP requests when configured.  |
 | Default conversion options    | `options`                                              | Deep-copied at construction; per-call merge is shallow.                                                       |
 | Status watcher                | `statusWatcher`                                        | `websocket` default or `polling`.                                                                             |
 | WebSocket polling fallback    | `webSocketFallbackToPoll`                              | Enabled by default.                                                                                           |
@@ -159,6 +160,124 @@ High-level limits match Python:
 
 TypeScript restricts limit values to safe integers, which is stricter than
 Python's unbounded integer type.
+
+## Service client changes (v2.154.0)
+
+Python v2.154.0 at commit `6b5ab0d` adds no service-client or service-datamodel
+API surface. `DoclingServiceClient`, `AsyncDoclingServiceClient`, the watcher,
+scheduler, job, and exception modules, and the `docling.datamodel.service`
+models (`options.py`, `requests.py`, `responses.py`, `sources.py`, `targets.py`,
+`callbacks.py`, `chunking.py`, `tasks.py`) were re-checked field by field and
+match the TypeScript contracts, so no TypeScript type, option, or runtime
+behavior changed. `ConvertDocumentsOptions`, `HeadingHierarchyOptions`, and the
+`InputFormat`, `OutputFormat`, `ResponseFormat`, `PdfBackend`, and
+`ProcessingPipeline` enums are unchanged, and the TypeScript extension table
+still equals the table Python builds in `_build_extension_to_format_map()`.
+
+The release's changes are server-side or core-library behavior:
+
+- iWork backend: Pages and Keynote tables now read number, date, and checkbox
+  cells. The input formats (`iwork_pages`, `iwork_keynote`, `iwork_numbers`) and
+  their `pages`, `key`, and `numbers` extensions already exist in TypeScript.
+  Regression tests now cover them.
+- Generic ZIP inputs have a default expansion limit, the Tesseract CLI DPI hint
+  is optional, and the Unlimited-OCR VLM presets default to a local server.
+  These act on the server pipeline and are not exposed as service options.
+- The remaining fixes (email, mets, pptx, docx, latex, xlsx, epub, nemotron-parse,
+  and the `convert-remote` CLI `.env` handling) have no service-client surface.
+
+| Python (v2.154.0)                                                 | TypeScript                                   | Wire key                                        | Notes                                |
+| ----------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------- | ------------------------------------ |
+| `InputFormat.IWORK_PAGES/KEYNOTE/NUMBERS`                         | `InputFormat` / `INPUT_FORMATS`              | `iwork_pages`, `iwork_keynote`, `iwork_numbers` | Unchanged; tests added.              |
+| `FormatToExtensions[IWORK_*]`                                     | `EXTENSION_FORMATS`                          | `pages`, `key`, `numbers`                       | Unchanged; extension guessing tests. |
+| `DoclingServiceClient.__init__` `Accept-Docling-Document-Version` | `DoclingClientOptions.acceptDocumentVersion` | `Accept-Docling-Document-Version`               | Unchanged since v2.153.0.            |
+
+References:
+
+```
+https://github.com/docling-project/docling/blob/v2.154.0/docling/datamodel/base_models.py#L131
+https://github.com/docling-project/docling/blob/v2.154.0/docling/datamodel/base_models.py#L186
+https://github.com/docling-project/docling/blob/v2.154.0/docling/service_client/client.py#L915
+https://github.com/docling-project/docling/blob/v2.154.0/docling/datamodel/service/options.py#L302
+```
+
+## Service client changes (v2.153.0)
+
+Python v2.153.0 at commit `33f33aa` adds one service-client behavior. The
+service datamodels (`options.py`, `requests.py`, `responses.py`, `sources.py`,
+`targets.py`, `callbacks.py`, `chunking.py`, `tasks.py`) and the watcher,
+scheduler, job, and exception modules were re-checked field by field and
+already match the TypeScript contracts, so no other TypeScript type or option
+changed.
+
+- Both `DoclingServiceClient` and `AsyncDoclingServiceClient` now stamp an
+  `Accept-Docling-Document-Version` header on every HTTP request. Its value is
+  the newest DoclingDocument schema version (`CURRENT_VERSION`) the installed
+  docling-core can read, so the service can down-project newer documents. The
+  WebSocket status stream does not carry the header.
+- TypeScript keeps the remote client schema-neutral and does not depend on
+  `@docling/docling-core`, so it cannot know which schema version the
+  application reads. The header is therefore opt-in through
+  `acceptDocumentVersion`; pass `CURRENT_VERSION` from
+  `@docling/docling-core` to match Python. The dedicated option overrides a
+  same-named entry in `headers`, mirrors Python's client-level (not per-call)
+  placement, and rejects empty or non-visible-ASCII values. Artifact downloads
+  never receive it, like `X-Api-Key`.
+
+| Python change (v2.153.0)                        | TypeScript                                   | Wire key                          | Notes                                                        |
+| ----------------------------------------------- | -------------------------------------------- | --------------------------------- | ------------------------------------------------------------ |
+| Client stamps `Accept-Docling-Document-Version` | `DoclingClientOptions.acceptDocumentVersion` | `Accept-Docling-Document-Version` | Opt-in; client-level header on every HTTP request.           |
+| Header name used by both sync and async clients | `ACCEPT_DOCLING_DOCUMENT_VERSION_HEADER`     | `Accept-Docling-Document-Version` | Exported constant; stored lowercase like other HTTP headers. |
+
+References:
+
+```
+https://github.com/docling-project/docling/blob/v2.153.0/docling/service_client/client.py#L969
+https://github.com/docling-project/docling/blob/v2.153.0/docling/service_client/_async_client.py#L155
+```
+
+## Service client changes (v2.152.0)
+
+Python v2.152.0 at commit `311b683` introduces options for customizing heading numbering and changes the default pipeline behavior on the wire.
+
+- In `ConvertDocumentsOptions`, `pipeline` is now an optional `ProcessingPipeline` and defaults to `None`/`null` on the wire. This allows the server to select its configured default pipeline (normally `standard` unless overridden by an administrator) rather than forcing `standard` from the client.
+- In `HeadingHierarchyOptions` (nested fine-tuning under `pdf_heading_hierarchy_options`), two new options have been introduced: `numbering_keywords` (a mapping of numeral scheme families to non-English keyword arrays) and `numbering_number_words` (extra number words for enumerators).
+
+| Python change (v2.152.0)                         | TypeScript                                              | Option/Wire key          | Notes                                                             |
+| ------------------------------------------------ | ------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------- |
+| `ConvertDocumentsOptions.pipeline` is optional   | `pipeline?: ProcessingPipeline \| null`                 | `pipeline`               | Defaults to `null` so the server can choose its default pipeline. |
+| `HeadingHierarchyOptions.numbering_keywords`     | `numbering_keywords?: Record<string, string[]> \| null` | `numbering_keywords`     | Mapping for non-English numbering keyword families.               |
+| `HeadingHierarchyOptions.numbering_number_words` | `numbering_number_words?: string[] \| null`             | `numbering_number_words` | Extra number words for matching enumerators.                      |
+
+References:
+
+```
+https://github.com/docling-project/docling/blob/v2.152.0/docling/datamodel/service/options.py#L459
+https://github.com/docling-project/docling/blob/v2.152.0/docling/datamodel/pipeline_options.py#L2201
+https://github.com/docling-project/docling/blob/v2.152.0/docling/datamodel/pipeline_options.py#L2219
+```
+
+## Service client changes (v2.151.1)
+
+Python v2.151.1 at commit `56d39ff` (including v2.151.0 and v2.150.1) changes
+two service-client behaviors and one service-datamodel description. The remaining
+changes (backend, CLI, and pipeline fixes) are server-side or core-library
+behavior with no service-client or service-datamodel surface.
+
+| Python change                                                                | TypeScript                          | Notes                                                                                                  |
+| ---------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| WebSocket poll fallback stays within the original timeout (#5121)            | `watchTask()`                       | The fallback polls with the time left; exhausted or expired budgets raise the caller's timeout.        |
+| Input iterator errors propagate from batch scheduling (#5013)                | `boundedOutcomes()`, `convertAll()` | Already matched: iterator failures reject the generator and cancel active work. Regression test added. |
+| Chart extraction preset examples list `granite_vision_v4_mlx` and `..._v3_3` | `ConvertDocumentsOptions`           | Documentation comment on `chart_extraction_preset` updated; the field remains `string \| null`.        |
+
+References:
+
+```
+https://github.com/docling-project/docling/blob/v2.151.1/docling/service_client/watchers.py#L98
+https://github.com/docling-project/docling/blob/v2.151.1/docling/service_client/watchers.py#L184
+https://github.com/docling-project/docling/blob/v2.151.1/docling/service_client/_scheduler.py#L86
+https://github.com/docling-project/docling/blob/v2.151.1/docling/datamodel/service/options.py#L650
+```
 
 ## Service client changes (v2.150.0)
 
