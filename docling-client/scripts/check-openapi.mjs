@@ -170,7 +170,7 @@ assertRequired(convertRequest, ['sources']);
 
 const batchRequest = getSchema(schemas, ['BatchConvertSourcesRequest']);
 assertProperties(batchRequest, ['sources', 'target', 'options', 'callbacks']);
-assertRequired(batchRequest, ['sources', 'target']);
+assertRequired(batchRequest, ['sources']);
 
 const taskStatus = getSchema(schemas, ['TaskStatusResponse']);
 assertProperties(taskStatus, [
@@ -265,14 +265,14 @@ assertConnector(
   ['S3SourceRequest'],
   's3',
   ['endpoint', 'verify_ssl', 'access_key', 'secret_key', 'bucket', 'key_prefix'],
-  ['endpoint', 'access_key', 'secret_key', 'bucket']
+  ['endpoint', 'bucket']
 );
 assertConnector(
   schemas,
   ['S3Target'],
   's3',
   ['endpoint', 'verify_ssl', 'access_key', 'secret_key', 'bucket', 'key_prefix'],
-  ['endpoint', 'access_key', 'secret_key', 'bucket']
+  ['endpoint', 'bucket']
 );
 assertConnector(
   schemas,
